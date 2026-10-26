@@ -1,10 +1,5 @@
 {
-  "statuses": [
-    "PENDING",
-    "CONFIRMED",
-    "COMPLETED",
-    "CANCELLED"
-  ],
+  "statuses": ["PENDING", "CONFIRMED", "COMPLETED", "CANCELLED"],
   "synthetic": true,
   "reasons": [
     "Routine consultation",

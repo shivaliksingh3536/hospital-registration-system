@@ -1,1 +1,14 @@
-{"name":"hospital-registration-system","private":true,"scripts":{"dev":"concurrently -k \"npm run dev --prefix server\" \"npm run dev --prefix client\"","build":"npm run build --prefix client","start":"npm start --prefix server","seed":"npm run seed --prefix server","test":"npm test --prefix server"},"devDependencies":{"concurrently":"^9.1.2"}}
+{
+  "name": "hospital-registration-system",
+  "private": true,
+  "scripts": {
+    "dev": "concurrently -k \"npm run dev --prefix server\" \"npm run dev --prefix client\"",
+    "build": "npm run build --prefix client",
+    "start": "npm start --prefix server",
+    "seed": "npm run seed --prefix server",
+    "test": "npm test --prefix server"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  }
+}

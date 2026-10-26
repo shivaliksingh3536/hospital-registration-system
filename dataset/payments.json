@@ -1,14 +1,5 @@
 {
-  "statuses": [
-    "PENDING",
-    "PAID",
-    "FAILED"
-  ],
-  "methods": [
-    "UPI",
-    "COUNTER",
-    "CASH",
-    "CARD"
-  ],
+  "statuses": ["PENDING", "PAID", "FAILED"],
+  "methods": ["UPI", "COUNTER", "CASH", "CARD"],
   "synthetic": true
 }

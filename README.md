@@ -67,12 +67,12 @@ npm run dev
 
 The seed creates hashed credentials, and does not replace existing accounts. Unless you set `DEMO_PASSWORD` before seeding, the local demo password is `DemoHospital2026!` for these accounts:
 
-| Role | Email |
-|---|---|
-| Admin | `admin@hospital.demo` |
-| Doctor | `doctor@hospital.demo` |
-| Receptionist | `staff@hospital.demo` |
-| Patient | `patient@hospital.demo` |
+| Role         | Email                   |
+| ------------ | ----------------------- |
+| Admin        | `admin@hospital.demo`   |
+| Doctor       | `doctor@hospital.demo`  |
+| Receptionist | `staff@hospital.demo`   |
+| Patient      | `patient@hospital.demo` |
 
 Use these only on a local synthetic demo database. Change the demo password for any shared environment. The seed is intentionally upsert-based; it does not clear or overwrite existing patient or operational records.
 
@@ -80,17 +80,17 @@ Use these only on a local synthetic demo database. Change the demo password for 
 
 All API responses use `{ success, data, message? }`.
 
-| Area | Routes |
-|---|---|
-| Auth | `POST /api/auth/register`, `/login`, `/logout`; `GET /api/auth/me` |
-| Public directory | `GET /api/departments`, `/doctors`, `/doctors/:id`, `/doctors/:id/availability` |
-| Patients | `GET /api/patients`, `/patients/me`; `POST /api/patients`; `PATCH /api/patients/me` |
-| Appointments | `GET/POST /api/appointments`; `GET/PATCH /api/appointments/:id`; `GET /api/appointments/availability` |
-| Payments | `GET /api/payments`; `POST /api/payments/:id/demo-upi`; `PATCH /api/payments/:id/settle` |
-| Clinical and feedback | `/api/medical-records`, `/api/feedback` |
-| Operations | `/api/wards`, `/api/beds`, `/api/admissions`, `/api/triage` |
-| Oversight | `/api/notifications`, `/api/qr/lookup/:uhid`, `/api/analytics/overview`, `/api/audit-logs` |
-| Admin setup | `POST /api/doctors`, `/api/departments`, `/api/staff`; `PATCH /api/doctors/me/availability` |
+| Area                  | Routes                                                                                                |
+| --------------------- | ----------------------------------------------------------------------------------------------------- |
+| Auth                  | `POST /api/auth/register`, `/login`, `/logout`; `GET /api/auth/me`                                    |
+| Public directory      | `GET /api/departments`, `/doctors`, `/doctors/:id`, `/doctors/:id/availability`                       |
+| Patients              | `GET /api/patients`, `/patients/me`; `POST /api/patients`; `PATCH /api/patients/me`                   |
+| Appointments          | `GET/POST /api/appointments`; `GET/PATCH /api/appointments/:id`; `GET /api/appointments/availability` |
+| Payments              | `GET /api/payments`; `POST /api/payments/:id/demo-upi`; `PATCH /api/payments/:id/settle`              |
+| Clinical and feedback | `/api/medical-records`, `/api/feedback`                                                               |
+| Operations            | `/api/wards`, `/api/beds`, `/api/admissions`, `/api/triage`                                           |
+| Oversight             | `/api/notifications`, `/api/qr/lookup/:uhid`, `/api/analytics/overview`, `/api/audit-logs`            |
+| Admin setup           | `POST /api/doctors`, `/api/departments`, `/api/staff`; `PATCH /api/doctors/me/availability`           |
 
 Role and ownership checks run on the API. Patients only receive their own appointments, payments, and medical records. Doctors are scoped to assigned appointments and their own consultation records. Counter payment settlement is staff/admin-only.
 
@@ -120,5 +120,3 @@ The project was verified during implementation against a local MongoDB 8.2 insta
 ## Git workflow
 
 The repository was initialized locally. Review `git status` and use descriptive Conventional Commit messages for project milestones. No remote was configured or contacted.
-
-
