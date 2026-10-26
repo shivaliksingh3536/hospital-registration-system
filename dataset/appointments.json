@@ -1,0 +1,14 @@
+{
+  "statuses": [
+    "PENDING",
+    "CONFIRMED",
+    "COMPLETED",
+    "CANCELLED"
+  ],
+  "synthetic": true,
+  "reasons": [
+    "Routine consultation",
+    "Follow-up visit",
+    "Preventive health check"
+  ]
+}

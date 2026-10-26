@@ -1,0 +1,13 @@
+{
+  "comments": [
+    "Care team was attentive and clear.",
+    "The appointment ran smoothly.",
+    "The doctor explained the care plan well."
+  ],
+  "synthetic": true,
+  "ratings": [
+    3,
+    4,
+    5
+  ]
+}

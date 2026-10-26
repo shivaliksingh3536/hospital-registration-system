@@ -1,0 +1,10 @@
+[
+ {"name":"Cardiology","description":"Heart health, prevention, and specialist cardiac care."},
+ {"name":"Neurology","description":"Expert care for the brain, nerves, and nervous system."},
+ {"name":"Orthopedics","description":"Movement, joint, and musculoskeletal care."},
+ {"name":"Pediatrics","description":"Thoughtful care for children and growing families."},
+ {"name":"Dermatology","description":"Skin, hair, and nail health with personalized treatment."},
+ {"name":"General Medicine","description":"Everyday health, prevention, and coordinated primary care."},
+ {"name":"ENT","description":"Ear, nose, and throat diagnosis and treatment."},
+ {"name":"Gynecology","description":"Women's health through every stage of life."}
+]

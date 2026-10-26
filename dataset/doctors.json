@@ -1,0 +1,152 @@
+[
+  {
+    "email": "doctor@hospital.demo",
+    "synthetic": true,
+    "experience": 5,
+    "qualification": "MBBS, MS",
+    "department": "Cardiology",
+    "name": "Dr. Aarav Mehta",
+    "consultationFee": 500,
+    "specialization": "Cardiologist"
+  },
+  {
+    "email": "doctor2@hospital.demo",
+    "synthetic": true,
+    "experience": 8,
+    "qualification": "MBBS, MD",
+    "department": "Neurology",
+    "name": "Dr. Diya Shah",
+    "consultationFee": 600,
+    "specialization": "Neurologist"
+  },
+  {
+    "email": "doctor3@hospital.demo",
+    "synthetic": true,
+    "experience": 11,
+    "qualification": "MBBS, MS",
+    "department": "Orthopedics",
+    "name": "Dr. Kabir Rao",
+    "consultationFee": 700,
+    "specialization": "Orthopedic Surgeon"
+  },
+  {
+    "email": "doctor4@hospital.demo",
+    "synthetic": true,
+    "experience": 14,
+    "qualification": "MBBS, MD",
+    "department": "Pediatrics",
+    "name": "Dr. Mira Iyer",
+    "consultationFee": 800,
+    "specialization": "Pediatrician"
+  },
+  {
+    "email": "doctor5@hospital.demo",
+    "synthetic": true,
+    "experience": 17,
+    "qualification": "MBBS, MS",
+    "department": "Dermatology",
+    "name": "Dr. Arjun Nair",
+    "consultationFee": 900,
+    "specialization": "Dermatologist"
+  },
+  {
+    "email": "doctor6@hospital.demo",
+    "synthetic": true,
+    "experience": 20,
+    "qualification": "MBBS, MD",
+    "department": "General Medicine",
+    "name": "Dr. Anaya Kapoor",
+    "consultationFee": 500,
+    "specialization": "Physician"
+  },
+  {
+    "email": "doctor7@hospital.demo",
+    "synthetic": true,
+    "experience": 23,
+    "qualification": "MBBS, MS",
+    "department": "ENT",
+    "name": "Dr. Vivaan Das",
+    "consultationFee": 600,
+    "specialization": "ENT Specialist"
+  },
+  {
+    "email": "doctor8@hospital.demo",
+    "synthetic": true,
+    "experience": 7,
+    "qualification": "MBBS, MD",
+    "department": "Gynecology",
+    "name": "Dr. Sara Khan",
+    "consultationFee": 700,
+    "specialization": "Gynecologist"
+  },
+  {
+    "email": "doctor9@hospital.demo",
+    "synthetic": true,
+    "experience": 10,
+    "qualification": "MBBS, MS",
+    "department": "Cardiology",
+    "name": "Dr. Rohan Pillai",
+    "consultationFee": 800,
+    "specialization": "Cardiologist"
+  },
+  {
+    "email": "doctor10@hospital.demo",
+    "synthetic": true,
+    "experience": 13,
+    "qualification": "MBBS, MD",
+    "department": "Neurology",
+    "name": "Dr. Isha Menon",
+    "consultationFee": 900,
+    "specialization": "Neurologist"
+  },
+  {
+    "email": "doctor11@hospital.demo",
+    "synthetic": true,
+    "experience": 16,
+    "qualification": "MBBS, MS",
+    "department": "Orthopedics",
+    "name": "Dr. Reyansh Joshi",
+    "consultationFee": 500,
+    "specialization": "Orthopedic Surgeon"
+  },
+  {
+    "email": "doctor12@hospital.demo",
+    "synthetic": true,
+    "experience": 19,
+    "qualification": "MBBS, MD",
+    "department": "Pediatrics",
+    "name": "Dr. Aditi Verma",
+    "consultationFee": 600,
+    "specialization": "Pediatrician"
+  },
+  {
+    "email": "doctor13@hospital.demo",
+    "synthetic": true,
+    "experience": 22,
+    "qualification": "MBBS, MS",
+    "department": "Dermatology",
+    "name": "Dr. Dev Patel",
+    "consultationFee": 700,
+    "specialization": "Dermatologist"
+  },
+  {
+    "email": "doctor14@hospital.demo",
+    "synthetic": true,
+    "experience": 6,
+    "qualification": "MBBS, MD",
+    "department": "General Medicine",
+    "name": "Dr. Myra Singh",
+    "consultationFee": 800,
+    "specialization": "Physician"
+  },
+  {
+    "email": "doctor15@hospital.demo",
+    "synthetic": true,
+    "experience": 9,
+    "qualification": "MBBS, MS",
+    "department": "ENT",
+    "name": "Dr. Neil Thomas",
+    "consultationFee": 900,
+    "specialization": "ENT Specialist"
+  }
+]
