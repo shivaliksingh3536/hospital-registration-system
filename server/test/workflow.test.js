@@ -212,6 +212,83 @@ test("patient list is restricted to owned records", async () => {
     r.data.data.every((x) => String(x.patientId._id) === String(patient._id)),
   );
 });
+test("receptionist patient search returns only routine registration fields", async () => {
+  const r = await req(
+    `/patients?search=${encodeURIComponent(patient.uhid)}&page=1&limit=1`,
+    { cookie: staffCookie },
+  );
+  assert.equal(r.status, 200);
+  assert.equal(r.data.meta.page, 1);
+  assert.equal(r.data.meta.limit, 1);
+  assert.equal(r.data.meta.total, 1);
+  assert.equal(r.data.data.length, 1);
+
+  const listed = r.data.data[0];
+  assert.equal(listed._id, patient._id);
+  assert.equal(listed.uhid, patient.uhid);
+  assert.ok(listed.userId.name);
+  assert.ok(listed.userId.phone);
+  for (const field of [
+    "address",
+    "allergies",
+    "existingConditions",
+    "emergencyContactName",
+    "emergencyContactPhone",
+    "dateOfBirth",
+    "gender",
+    "bloodGroup",
+    "profileImage",
+  ])
+    assert.equal(Object.hasOwn(listed, field), false, `${field} must be omitted`);
+  for (const field of ["email", "password", "role", "active"])
+    assert.equal(
+      Object.hasOwn(listed.userId, field),
+      false,
+      `userId.${field} must be omitted`,
+    );
+});
+test("doctor and patient searches treat regex metacharacters literally", async () => {
+  const doctorMatch = await req(
+    `/doctors?search=${encodeURIComponent(doctor.specialization)}`,
+  );
+  assert.equal(doctorMatch.status, 200);
+  assert.ok(doctorMatch.data.data.some((d) => d._id === doctor._id));
+
+  const patientMatch = await req(
+    `/patients?search=${encodeURIComponent(patient.uhid)}`,
+    { cookie: staffCookie },
+  );
+  assert.equal(patientMatch.status, 200);
+  assert.ok(patientMatch.data.data.some((p) => p._id === patient._id));
+
+  for (const term of ["[", "]", "(", ")", ".", "*", "+", "?", "\\"]) {
+    const doctors = await req(`/doctors?search=${encodeURIComponent(term)}`);
+    assert.equal(doctors.status, 200, `doctor search should accept ${term}`);
+    assert.ok(
+      doctors.data.data.every((d) =>
+        d.specialization.toLowerCase().includes(term.toLowerCase()),
+      ),
+      `doctor results should contain literal ${term}`,
+    );
+
+    const patients = await req(
+      `/patients?search=${encodeURIComponent(term)}`,
+      { cookie: staffCookie },
+    );
+    assert.equal(patients.status, 200, `patient search should accept ${term}`);
+  }
+
+  // These patterns matched broadly (or errored) as regexes, but should be
+  // ordinary literal text and therefore match no seeded demo records.
+  const broadDoctorPattern = await req("/doctors?search=.*");
+  assert.equal(broadDoctorPattern.status, 200);
+  assert.deepEqual(broadDoctorPattern.data.data, []);
+  const broadPatientPattern = await req("/patients?search=.*", {
+    cookie: staffCookie,
+  });
+  assert.equal(broadPatientPattern.status, 200);
+  assert.equal(broadPatientPattern.data.meta.total, 0);
+});
 test("staff can settle only a pending counter payment", async () => {
   const day = new Date();
   day.setDate(day.getDate() + 2);

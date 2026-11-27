@@ -6,11 +6,13 @@ export const api = axios.create({
 });
 api.interceptors.response.use(
   (r) => r.data,
-  (r) =>
-    Promise.reject(
-      new Error(
-        r.response?.data?.message ||
-          "The service could not be reached. Check that the API is running.",
-      ),
-    ),
+  (r) => {
+    const error = new Error(
+      r.response?.data?.message ||
+        "The service could not be reached. Check that the API is running.",
+    );
+    error.status = r.response?.status;
+    error.code = r.response?.data?.code;
+    return Promise.reject(error);
+  },
 );

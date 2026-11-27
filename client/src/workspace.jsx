@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from "react";
-import { Link, NavLink, Route, Routes } from "react-router-dom";
+import React, { useEffect, useRef, useState } from "react";
+import { Link, Navigate, NavLink, Route, Routes } from "react-router-dom";
 import {
   Activity,
   AlarmClock,
@@ -22,13 +22,16 @@ import {
   FileHeart,
   Menu,
   Check,
+  UserRound,
 } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { api } from "./api";
 import { useAuth } from "./auth";
+import RegistrationRecovery from "./RegistrationRecovery";
 const menus = {
   PATIENT: [
     ["Overview", "", LayoutDashboard],
+    ["My profile", "profile", UserRound],
     ["Appointments", "appointments", CalendarDays],
     ["Payments", "payments", Wallet],
     ["Medical records", "records", FileHeart],
@@ -65,8 +68,21 @@ const menus = {
     ["Triage", "triage", Activity],
     ["Notifications", "notifications", Bell],
     ["Audit log", "audit", Shield],
+    ["Registration recovery", "recovery", Shield],
   ],
 };
+function doctorLoginEmailFromName(name) {
+  const parts = String(name || "")
+    .trim()
+    .replace(/^(?:dr|doctor)\.?\s+/i, "")
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .match(/[a-z0-9]+/g);
+  return parts?.length >= 2
+    ? `${parts[0]}.${parts[parts.length - 1]}@hospital.demo`
+    : "";
+}
 export default function Workspace() {
   const { user, logout } = useAuth();
   const [menu, setMenu] = useState(false);
@@ -129,15 +145,17 @@ export default function Workspace() {
             <Route path="records" element={<Records />} />
             <Route path="feedback" element={<Feedback />} />
             <Route path="pass" element={<PatientPass />} />
+            <Route path="profile" element={user.role === "PATIENT" ? <PatientProfile /> : <Navigate to="/app" replace />} />
             <Route path="notifications" element={<Notifications />} />
             <Route path="availability" element={<Availability />} />
-            <Route path="patients" element={<Patients />} />
+            <Route path="patients" element={<Patients userId={user.id} />} />
             <Route path="beds" element={<Beds />} />
             <Route path="triage" element={<Triage />} />
-            <Route path="doctors" element={<Manage type="doctors" />} />
-            <Route path="departments" element={<Manage type="departments" />} />
-            <Route path="staff" element={<StaffAccounts />} />
+            <Route path="doctors" element={user.role === "ADMIN" ? <Manage type="doctors" /> : <Navigate to="/app" replace />} />
+            <Route path="departments" element={user.role === "ADMIN" ? <Manage type="departments" /> : <Navigate to="/app" replace />} />
+            <Route path="staff" element={user.role === "ADMIN" ? <StaffAccounts /> : <Navigate to="/app" replace />} />
             <Route path="audit" element={<Audit />} />
+            <Route path="recovery" element={user.role === "ADMIN" ? <RegistrationRecovery /> : <Navigate to="/app" replace />} />
             <Route path="*" element={<Dashboard />} />
           </Routes>
         </div>
@@ -433,13 +451,20 @@ function PatientDashboard({ data, patient }) {
   );
 }
 function AppointmentsTable({ data, role }) {
-  const [msg, setMsg] = useState("");
+  const [msg, setMsg] = useState(""), [busyId, setBusyId] = useState("");
   async function update(id, status) {
+    if (busyId) return;
+    setBusyId(id);
+    setMsg("");
     try {
       await api.patch("/appointments/" + id, { status });
       location.reload();
     } catch (e) {
-      setMsg(e.message);
+      setMsg(e.code === "APPOINTMENT_UPDATE_PENDING"
+        ? "The appointment change may already be saved, but its notification or audit confirmation is pending. Retry the same action to refresh the result."
+        : e.message);
+    } finally {
+      setBusyId("");
     }
   }
   return (
@@ -455,66 +480,22 @@ function AppointmentsTable({ data, role }) {
           </tr>
         </thead>
         <tbody>
-          {data.length ? (
-            data.map((a) => (
-              <tr key={a._id}>
-                <td>
-                  <b>
-                    {role === "PATIENT"
-                      ? a.doctorId?.userId?.name
-                      : a.patientId?.userId?.name}
-                  </b>
-                  <small>
-                    {role === "PATIENT" ? "Token #" + a.tokenNumber : ""}
-                  </small>
-                </td>
-                <td>
-                  {a.appointmentDate}
-                  <small>{a.appointmentTime}</small>
-                </td>
-                <td>{a.departmentId?.name || a.reason}</td>
-                <td>
-                  <span className={"status " + a.status.toLowerCase()}>
-                    {a.status}
-                  </span>
-                </td>
-                {role === "DOCTOR" && (
-                  <td>
-                    {a.status === "PENDING" && (
-                      <button
-                        className="table-action"
-                        onClick={() => update(a._id, "CONFIRMED")}
-                      >
-                        Confirm
-                      </button>
-                    )}{" "}
-                    {["PENDING", "CONFIRMED"].includes(a.status) && (
-                      <button
-                        className="table-action"
-                        onClick={() => update(a._id, "COMPLETED")}
-                      >
-                        Complete
-                      </button>
-                    )}
-                  </td>
-                )}
-                {role === "PATIENT" && (
-                  <td>
-                    <PatientActions appointment={a} />
-                  </td>
-                )}
-              </tr>
-            ))
-          ) : (
-            <tr>
-              <td className="empty-cell" colSpan="5">
-                Nothing to show yet.
-              </td>
+          {data.length ? data.map((a) => (
+            <tr key={a._id}>
+              <td><b>{role === "PATIENT" ? a.doctorId?.userId?.name : a.patientId?.userId?.name}</b>
+                <small>{role === "PATIENT" ? "Token #" + a.tokenNumber : ""}</small></td>
+              <td>{a.appointmentDate}<small>{a.appointmentTime}</small></td>
+              <td>{a.departmentId?.name || "—"}</td>
+              <td><span className={"status " + a.status.toLowerCase()}>{a.status}</span></td>
+              {role === "DOCTOR" && <td>
+                {a.status === "PENDING" && <button className="table-action" disabled={Boolean(busyId)} onClick={() => update(a._id, "CONFIRMED")}>{busyId === a._id ? "Saving…" : "Confirm"}</button>} { ["PENDING", "CONFIRMED"].includes(a.status) && <button className="table-action" disabled={Boolean(busyId)} onClick={() => update(a._id, "COMPLETED")}>{busyId === a._id ? "Saving…" : "Complete"}</button>}
+              </td>}
+              {role === "PATIENT" && <td><PatientActions appointment={a} /></td>}
             </tr>
-          )}
+          )) : <tr><td className="empty-cell" colSpan="5">Nothing to show yet.</td></tr>}
         </tbody>
       </table>
-      {msg && <small>{msg}</small>}
+      {msg && <small role="status">{msg}</small>}
     </div>
   );
 }
@@ -527,86 +508,71 @@ function PatientActions({ appointment: a }) {
     [busy, setBusy] = useState(false);
   useEffect(() => {
     if (open && date)
-      api
-        .get(`/doctors/${a.doctorId?._id}/availability?date=${date}`)
+      api.get("/doctors/" + a.doctorId?._id + "/availability?date=" + date)
         .then((r) => setSlots(r.data))
         .catch((e) => setMsg(e.message));
   }, [open, date, a.doctorId?._id]);
+  function showError(error) {
+    setMsg(error.code === "APPOINTMENT_UPDATE_PENDING"
+      ? "The appointment change may already be saved, but its notification or audit confirmation is pending. Retry the same action to refresh the result."
+      : error.message);
+  }
   async function save(e) {
     e.preventDefault();
+    if (busy) return;
     setBusy(true);
+    setMsg("");
     try {
-      await api.patch("/appointments/" + a._id, {
-        appointmentDate: date,
-        appointmentTime: time,
-      });
+      await api.patch("/appointments/" + a._id, { appointmentDate: date, appointmentTime: time });
       location.reload();
-    } catch (e) {
-      setMsg(e.message);
-    } finally {
-      setBusy(false);
-    }
+    } catch (e) { showError(e); }
+    finally { setBusy(false); }
   }
   async function cancel() {
-    if (!window.confirm("Cancel this appointment?")) return;
+    if (busy || !window.confirm("Cancel this appointment?")) return;
+    setBusy(true);
+    setMsg("");
     try {
       await api.patch("/appointments/" + a._id, { status: "CANCELLED" });
       location.reload();
-    } catch (e) {
-      setMsg(e.message);
-    }
+    } catch (e) { showError(e); }
+    finally { setBusy(false); }
   }
-  if (["COMPLETED", "CANCELLED"].includes(a.status))
-    return <span className="muted">—</span>;
+  if (["COMPLETED", "CANCELLED"].includes(a.status)) return <span className="muted">—</span>;
   return (
     <div className="patient-actions">
-      <button className="table-action" onClick={() => setOpen(!open)}>
-        Reschedule
-      </button>{" "}
-      <button className="table-action cancel-action" onClick={cancel}>
-        Cancel
-      </button>
-      {open && (
-        <form onSubmit={save} className="reschedule-box">
-          <input
-            type="date"
-            min={new Date().toISOString().slice(0, 10)}
-            value={date}
-            onChange={(e) => {
-              setDate(e.target.value);
-              setTime("");
-            }}
-          />
-          <select
-            required
-            value={time}
-            onChange={(e) => setTime(e.target.value)}
-          >
-            <option value="">Choose available time</option>
-            {slots.map((t) => (
-              <option key={t}>{t}</option>
-            ))}
-          </select>
-          <button disabled={busy || !time} className="table-action">
-            Save new time
-          </button>
-          {msg && <small>{msg}</small>}
-        </form>
-      )}
-      {msg && !open && <small>{msg}</small>}
+      <button className="table-action" disabled={busy} onClick={() => setOpen(!open)}>Reschedule</button>{" "}
+      <button className="table-action cancel-action" disabled={busy} onClick={cancel}>{busy ? "Saving…" : "Cancel"}</button>
+      {open && <form onSubmit={save} className="reschedule-box">
+        <input type="date" min={new Date().toISOString().slice(0, 10)} value={date} disabled={busy} onChange={(e) => { setDate(e.target.value); setTime(""); }} />
+        <select required value={time} disabled={busy} onChange={(e) => setTime(e.target.value)}>
+          <option value="">Choose available time</option>
+          {slots.map((slot) => <option key={slot}>{slot}</option>)}
+        </select>
+        {msg && <small role="status">{msg}</small>}
+        <button className="btn btn-primary" type="submit" disabled={busy}>{busy ? "Saving…" : "Save new time"}</button>
+      </form>}
+      {!open && msg && <small role="status">{msg}</small>}
     </div>
   );
 }
 function Appointments({ staff = false }) {
   const { user } = useAuth(),
-    { data, error, loading, load } = useData(
-      "/appointments" + (staff ? "?all=true" : ""),
-    ),
+    { data, error, loading, load } = useData("/appointments"),
     [doctors, setDoctors] = useState([]),
     patients = useData("/patients").data,
     [form, setForm] = useState({ paymentMethod: "COUNTER" }),
     [slots, setSlots] = useState([]),
-    [msg, setMsg] = useState("");
+    [msg, setMsg] = useState(""),
+    [bookingKey, setBookingKey] = useState(() => {
+      try {
+        return window.sessionStorage.getItem(`meridian.booking-key:${user.id}`) || "";
+      } catch {
+        return "";
+      }
+    }),
+    [pendingBooking, setPendingBooking] = useState(null),
+    [bookingBusy, setBookingBusy] = useState(false);
   useEffect(() => {
     api
       .get("/doctors")
@@ -624,12 +590,46 @@ function Appointments({ staff = false }) {
   }, [form.doctorId, form.appointmentDate]);
   async function submit(e) {
     e.preventDefault();
+    if (bookingBusy) return;
+    const payload = pendingBooking || { ...form };
+    let key = bookingKey;
+    if (!key) {
+      key = globalThis.crypto?.randomUUID?.() || "";
+      if (!key) {
+        setMsg("A secure booking retry key is unavailable in this browser.");
+        return;
+      }
+      setBookingKey(key);
+      try {
+        window.sessionStorage.setItem(`meridian.booking-key:${user.id}`, key);
+      } catch {
+        // The in-memory key still supports retries until this page is closed.
+      }
+    }
+    setBookingBusy(true);
+    setMsg("");
     try {
-      const r = await api.post("/appointments", form);
+      const r = await api.post("/appointments", payload, {
+        headers: { "Idempotency-Key": key },
+      });
       setMsg("Appointment booked. Token #" + r.data.appointment.tokenNumber);
+      setPendingBooking(null);
+      setBookingKey("");
+      try {
+        window.sessionStorage.removeItem(`meridian.booking-key:${user.id}`);
+      } catch {}
       load();
     } catch (e) {
-      setMsg(e.message);
+      if (e.code === "APPOINTMENT_WORKFLOW_PENDING" || e.status >= 500 || !e.status) {
+        setPendingBooking(payload);
+        setMsg("The appointment may already be booked. Retry to complete its payment and notifications; the original booking details and retry key will be reused.");
+      } else if (e.code === "IDEMPOTENCY_KEY_REUSED") {
+        setMsg("This retry key belongs to a different booking attempt. Restore the original booking details and retry, or contact reception if you cannot.");
+      } else {
+        setMsg(e.message);
+      }
+    } finally {
+      setBookingBusy(false);
     }
   }
   return (
@@ -655,6 +655,7 @@ function Appointments({ staff = false }) {
               Specialist
               <select
                 required
+                disabled={bookingBusy || Boolean(pendingBooking)}
                 onChange={(e) => setForm({ ...form, doctorId: e.target.value })}
               >
                 <option value="">Choose a doctor</option>
@@ -669,6 +670,7 @@ function Appointments({ staff = false }) {
               Date
               <input
                 required
+                disabled={bookingBusy || Boolean(pendingBooking)}
                 type="date"
                 min={new Date().toISOString().slice(0, 10)}
                 onChange={(e) =>
@@ -680,6 +682,7 @@ function Appointments({ staff = false }) {
               Available time
               <select
                 required
+                disabled={bookingBusy || Boolean(pendingBooking)}
                 onChange={(e) =>
                   setForm({ ...form, appointmentTime: e.target.value })
                 }
@@ -698,6 +701,7 @@ function Appointments({ staff = false }) {
               Reason for visit
               <input
                 required
+                disabled={bookingBusy || Boolean(pendingBooking)}
                 minLength="3"
                 onChange={(e) => setForm({ ...form, reason: e.target.value })}
               />
@@ -705,6 +709,7 @@ function Appointments({ staff = false }) {
             <label>
               Payment preference
               <select
+                disabled={bookingBusy || Boolean(pendingBooking)}
                 onChange={(e) =>
                   setForm({ ...form, paymentMethod: e.target.value })
                 }
@@ -713,14 +718,14 @@ function Appointments({ staff = false }) {
                 <option value="UPI">Demo UPI</option>
               </select>
             </label>
-            <button className="btn btn-primary">
-              Book visit <ArrowUpRight size={15} />
+            <button className="btn btn-primary" disabled={bookingBusy}>
+              {bookingBusy ? "Booking..." : pendingBooking ? "Retry original booking" : <>Book visit <ArrowUpRight size={15} /></>}
             </button>
           </div>
           <small className="demo-note">
             Demo UPI is simulated. No real payment will be taken.
           </small>
-          {msg && <p className="inline-msg">{msg}</p>}
+          {msg && <p className="inline-msg" role="status">{msg}</p>}
         </form>
       )}
       {staff && (
@@ -731,6 +736,7 @@ function Appointments({ staff = false }) {
               Patient
               <select
                 required
+                disabled={bookingBusy || Boolean(pendingBooking)}
                 onChange={(e) =>
                   setForm({ ...form, patientId: e.target.value })
                 }
@@ -747,6 +753,7 @@ function Appointments({ staff = false }) {
               Doctor
               <select
                 required
+                disabled={bookingBusy || Boolean(pendingBooking)}
                 onChange={(e) => setForm({ ...form, doctorId: e.target.value })}
               >
                 <option value="">Choose doctor</option>
@@ -761,6 +768,7 @@ function Appointments({ staff = false }) {
               Date
               <input
                 required
+                disabled={bookingBusy || Boolean(pendingBooking)}
                 type="date"
                 min={new Date().toISOString().slice(0, 10)}
                 onChange={(e) =>
@@ -772,6 +780,7 @@ function Appointments({ staff = false }) {
               Time
               <select
                 required
+                disabled={bookingBusy || Boolean(pendingBooking)}
                 onChange={(e) =>
                   setForm({ ...form, appointmentTime: e.target.value })
                 }
@@ -785,12 +794,15 @@ function Appointments({ staff = false }) {
               Reason
               <input
                 required
+                disabled={bookingBusy || Boolean(pendingBooking)}
                 onChange={(e) => setForm({ ...form, reason: e.target.value })}
               />
             </label>
-            <button className="btn btn-primary">Register visit</button>
+            <button className="btn btn-primary" disabled={bookingBusy}>
+              {bookingBusy ? "Booking..." : pendingBooking ? "Retry original booking" : "Register visit"}
+            </button>
           </div>
-          {msg && <p className="inline-msg">{msg}</p>}
+          {msg && <p className="inline-msg" role="status">{msg}</p>}
         </form>
       )}
       {error && <div className="alert">{error}</div>}
@@ -827,6 +839,7 @@ function Payments() {
       load();
     } catch (e) {
       setMsg(e.message);
+      if (["PAYMENT_SETTLEMENT_PENDING", "PAYMENT_SETTLEMENT_RECONCILIATION_REQUIRED"].includes(e.code)) load();
     }
   }
   async function settle(id, paymentMethod) {
@@ -835,6 +848,7 @@ function Payments() {
       load();
     } catch (e) {
       setMsg(e.message);
+      if (["PAYMENT_SETTLEMENT_PENDING", "PAYMENT_SETTLEMENT_RECONCILIATION_REQUIRED"].includes(e.code)) load();
     }
   }
   return (
@@ -842,6 +856,9 @@ function Payments() {
       <Head
         title="Payments & receipts"
         subtitle="Track consultation charges and keep receipts close."
+        action={["ADMIN", "RECEPTIONIST"].includes(user.role) ? (
+          <button className="btn btn-light" type="button" onClick={() => load()} disabled={loading}>Refresh status</button>
+        ) : null}
       />
       <p className="demo-banner">
         <Shield size={16} /> Demonstration environment · UPI is simulated and
@@ -880,6 +897,12 @@ function Payments() {
                         >
                           {p.paymentStatus}
                         </span>
+                        {p.settlementConfirmationStatus === "RETRYING" && (
+                          <small role="status">Settlement confirmation is eligible for automatic retry. Refresh to check its status.</small>
+                        )}
+                        {p.settlementConfirmationStatus === "REVIEW_REQUIRED" && (
+                          <small role="status">Authorized administrative review is required before this payment can be confirmed.</small>
+                        )}
                       </td>
                       <td>
                         {p.transactionId || "—"}{" "}
@@ -1164,6 +1187,162 @@ function Feedback() {
     </>
   );
 }
+function PatientProfile() {
+  const [profile, setProfile] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
+  const [validation, setValidation] = useState({});
+
+  const toDateInput = (value) => {
+    if (!value) return "";
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? "" : date.toISOString().slice(0, 10);
+  };
+  const toList = (value) => Array.isArray(value) ? value.join(", ") : "";
+  const listValue = (value) => value.split(/[\n,]/).map((item) => item.trim()).filter(Boolean);
+
+  async function loadProfile(showLoading = true) {
+    if (showLoading) setLoading(true);
+    setError("");
+    try {
+      const response = await api.get("/patients/me");
+      const current = response.data;
+      if (!current) throw new Error("Your patient profile could not be found.");
+      setProfile({
+        dateOfBirth: toDateInput(current.dateOfBirth),
+        gender: current.gender || "",
+        address: current.address || "",
+        bloodGroup: current.bloodGroup || "",
+        allergies: toList(current.allergies),
+        existingConditions: toList(current.existingConditions),
+        emergencyContactName: current.emergencyContactName || "",
+        emergencyContactPhone: current.emergencyContactPhone || "",
+      });
+    } catch (loadError) {
+      setError(loadError.message || "We could not load your profile.");
+    } finally {
+      if (showLoading) setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    void loadProfile();
+  }, []);
+
+  function change(field, value) {
+    setProfile((current) => ({ ...current, [field]: value }));
+    setValidation((current) => ({ ...current, [field]: "" }));
+    setSuccess("");
+  }
+
+  function validate() {
+    const next = {};
+    if (profile.dateOfBirth) {
+      const parsed = new Date(`${profile.dateOfBirth}T00:00:00`);
+      if (Number.isNaN(parsed.getTime())) next.dateOfBirth = "Enter a valid date.";
+      else if (parsed > new Date()) next.dateOfBirth = "Date of birth cannot be in the future.";
+    }
+    if (profile.address.length > 500) next.address = "Address must be 500 characters or fewer.";
+    const emergencyPhone = profile.emergencyContactPhone.trim();
+    if (emergencyPhone && emergencyPhone.length < 8) next.emergencyContactPhone = "Enter at least 8 characters, or leave this field blank.";
+    setValidation(next);
+    return Object.keys(next).length === 0;
+  }
+
+  async function submit(event) {
+    event.preventDefault();
+    setError("");
+    setSuccess("");
+    if (!validate()) return;
+    setSaving(true);
+    const payload = {
+      dateOfBirth: profile.dateOfBirth || "",
+      gender: profile.gender.trim(),
+      address: profile.address.trim(),
+      bloodGroup: profile.bloodGroup.trim(),
+      allergies: listValue(profile.allergies),
+      existingConditions: listValue(profile.existingConditions),
+      emergencyContactName: profile.emergencyContactName.trim(),
+      emergencyContactPhone: profile.emergencyContactPhone.trim(),
+    };
+    try {
+      await api.patch("/patients/me", payload);
+      setSuccess("Your profile was saved.");
+      await loadProfile(false);
+    } catch (saveError) {
+      setError(saveError.message || "We could not save your profile. Please try again.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <>
+      <Head title="My profile" subtitle="Keep your contact and health profile details up to date." />
+      {loading ? (
+        <div className="loading" role="status">Loading your profile…</div>
+      ) : error && !profile ? (
+        <div className="empty-state panel" role="alert">
+          <UserRound />
+          <h3>Profile unavailable</h3>
+          <p>{error}</p>
+          <button className="btn btn-primary" type="button" onClick={() => loadProfile()}>Try again</button>
+        </div>
+      ) : profile ? (
+        <form className="panel patient-profile-form" onSubmit={submit} noValidate>
+          <div className="panel-label">PERSONAL & HEALTH DETAILS</div>
+          <p className="profile-form-note">Only the profile details below can be edited here.</p>
+          {error && <div className="alert" role="alert">{error}</div>}
+          {success && <div className="profile-success" role="status">{success}</div>}
+          <div className="patient-profile-grid">
+            <label>
+              Date of birth
+              <input type="date" value={profile.dateOfBirth} max={new Date().toISOString().slice(0, 10)} onChange={(event) => change("dateOfBirth", event.target.value)} aria-invalid={Boolean(validation.dateOfBirth)} aria-describedby={validation.dateOfBirth ? "profile-dob-error" : undefined} />
+              {validation.dateOfBirth && <small className="field-error" id="profile-dob-error">{validation.dateOfBirth}</small>}
+            </label>
+            <label>
+              Gender
+              <input type="text" maxLength={40} value={profile.gender} onChange={(event) => change("gender", event.target.value)} />
+            </label>
+            <label>
+              Blood group
+              <input type="text" maxLength={8} value={profile.bloodGroup} onChange={(event) => change("bloodGroup", event.target.value)} aria-label="Blood group" />
+            </label>
+            <label className="profile-wide">
+              Address
+              <textarea rows={3} maxLength={500} value={profile.address} onChange={(event) => change("address", event.target.value)} aria-invalid={Boolean(validation.address)} aria-describedby={validation.address ? "profile-address-error" : undefined} />
+              {validation.address && <small className="field-error" id="profile-address-error">{validation.address}</small>}
+            </label>
+            <label>
+              Allergies <small>Separate entries with commas or new lines.</small>
+              <textarea rows={3} value={profile.allergies} onChange={(event) => change("allergies", event.target.value)} />
+            </label>
+            <label>
+              Existing conditions <small>Separate entries with commas or new lines.</small>
+              <textarea rows={3} value={profile.existingConditions} onChange={(event) => change("existingConditions", event.target.value)} />
+            </label>
+            <label>
+              Emergency contact name
+              <input type="text" maxLength={100} value={profile.emergencyContactName} onChange={(event) => change("emergencyContactName", event.target.value)} />
+            </label>
+            <label>
+              Emergency contact phone
+              <input type="tel" maxLength={20} value={profile.emergencyContactPhone} onChange={(event) => change("emergencyContactPhone", event.target.value)} aria-invalid={Boolean(validation.emergencyContactPhone)} aria-describedby={validation.emergencyContactPhone ? "profile-emergency-phone-error" : undefined} />
+              {validation.emergencyContactPhone && <small className="field-error" id="profile-emergency-phone-error">{validation.emergencyContactPhone}</small>}
+            </label>
+          </div>
+          <div className="profile-form-actions">
+            <button className="btn btn-primary" type="submit" disabled={saving}>
+              {saving ? "Saving…" : "Save profile"}
+            </button>
+          </div>
+        </form>
+      ) : null}
+    </>
+  );
+}
 function PatientPass() {
   const { patient, user } = useAuth(),
     { data } = useData("/patients/me"),
@@ -1367,21 +1546,130 @@ function Availability() {
     </>
   );
 }
-function Patients() {
+const staffPatientRegistrationStorageKey = (userId) =>
+  `hrs:staff-patient-registration:${userId}`;
+
+function readStaffPatientRegistrationAttempt(storageKey) {
+  try {
+    const raw = window.sessionStorage.getItem(storageKey);
+    if (!raw) return { attempt: null, blocked: false };
+    const saved = JSON.parse(raw);
+    if (
+      typeof saved?.key !== "string" ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(saved.key) ||
+      !Number.isFinite(saved.createdAt)
+    ) {
+      return { attempt: null, blocked: true };
+    }
+    return { attempt: saved, blocked: false };
+  } catch {
+    return { attempt: null, blocked: true };
+  }
+}
+
+function Patients({ userId }) {
+  const attemptStorageKey = staffPatientRegistrationStorageKey(userId || "unknown"),
+    [loadedAttempt] = useState(() =>
+      readStaffPatientRegistrationAttempt(attemptStorageKey),
+    ),
+    [storedAttempt, setStoredAttempt] = useState(loadedAttempt.attempt);
   const [search, setSearch] = useState(""),
     { data, error, loading, load } = useData(
       "/patients?search=" + encodeURIComponent(search),
     ),
     [form, setForm] = useState({}),
-    [msg, setMsg] = useState("");
+    [msg, setMsg] = useState(loadedAttempt.blocked
+      ? "The saved registration retry state cannot be read safely. Refresh after enabling browser session storage; do not start another attempt until the saved state is available."
+      : ""),
+    [submitting, setSubmitting] = useState(false),
+    [pendingRegistration, setPendingRegistration] = useState(null),
+    [registrationKey, setRegistrationKey] = useState(() => storedAttempt?.key || ""),
+    [registrationBlocked, setRegistrationBlocked] = useState(loadedAttempt.blocked),
+    [formVersion, setFormVersion] = useState(0),
+    submittingRef = useRef(false);
   async function submit(e) {
     e.preventDefault();
+    if (submittingRef.current || registrationBlocked) return;
+    const payload = pendingRegistration || { ...form };
+    let key = registrationKey;
+    if (!key) {
+      key = globalThis.crypto?.randomUUID?.() || "";
+      if (!key) {
+        setMsg("A secure registration retry key is unavailable in this browser.");
+        return;
+      }
+      const attempt = { key, createdAt: Date.now() };
+      try {
+        window.sessionStorage.setItem(attemptStorageKey, JSON.stringify(attempt));
+      } catch {
+        setMsg("This browser cannot safely save the registration retry state. Enable session storage and try again.");
+        return;
+      }
+      setStoredAttempt(attempt);
+      setRegistrationKey(key);
+    }
+    submittingRef.current = true;
+    setSubmitting(true);
+    setMsg("");
     try {
-      const r = await api.post("/patients", form);
+      const r = await api.post("/patients", payload, {
+        headers: { "Idempotency-Key": key },
+      });
       setMsg("Patient registered. UHID: " + r.data.uhid);
-      load();
-    } catch (e) {
-      setMsg(e.message);
+      let attemptCleared = true;
+      try {
+        window.sessionStorage.removeItem(attemptStorageKey);
+        setStoredAttempt(null);
+        setPendingRegistration(null);
+        setRegistrationKey("");
+        setRegistrationBlocked(false);
+      } catch {
+        setMsg("Registration succeeded, but this browser could not clear its saved retry state. Reload and confirm the result before starting another registration.");
+        setPendingRegistration(payload);
+        setRegistrationBlocked(false);
+        attemptCleared = false;
+      }
+      if (attemptCleared) {
+        setForm({});
+        setFormVersion((value) => value + 1);
+      }
+      await load();
+    } catch (failure) {
+      const retryable = !failure.status || failure.status >= 500 || [
+        "PATIENT_REGISTRATION_PENDING",
+        "PATIENT_REGISTRATION_AUDIT_PENDING",
+        "REGISTRATION_IN_PROGRESS",
+      ].includes(failure.code);
+      const needsReview = [
+        "ACCOUNT_ALREADY_EXISTS",
+        "IDEMPOTENCY_KEY_REUSED",
+        "PATIENT_REGISTRATION_INCONSISTENT",
+      ].includes(failure.code);
+      if (retryable) {
+        setPendingRegistration(payload);
+        setMsg("Registration may already be in progress. Retry the same request to resume it; the original details and retry key will be reused.");
+      } else if (needsReview) {
+        setPendingRegistration(payload);
+        setRegistrationBlocked(true);
+        setMsg("This registration could not be confirmed. The original details and retry key are preserved; contact an administrator for review before starting another attempt.");
+      } else {
+        try {
+          window.sessionStorage.removeItem(attemptStorageKey);
+          setStoredAttempt(null);
+          setPendingRegistration(null);
+          setRegistrationKey("");
+          setRegistrationBlocked(false);
+        } catch {
+          setPendingRegistration(payload);
+          setRegistrationBlocked(true);
+          setMsg("The registration was rejected, but this browser could not clear its saved retry state. Contact an administrator before starting another attempt.");
+          return;
+        }
+        setMsg(failure.message || "Patient registration could not be completed.");
+      }
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
     }
   }
   return (
@@ -1390,7 +1678,12 @@ function Patients() {
         title="Patients"
         subtitle="Find a patient by UHID, name, phone, or email."
       />
-      <form className="panel booking-form" onSubmit={submit}>
+      {storedAttempt && !pendingRegistration && (
+        <div className="alert" role="status">
+          A registration attempt from this browser may still be unresolved. Re-enter the exact same details, including the temporary password, and retry to resume it. These details are not saved by the browser. If you no longer have them or the server reports a conflict, contact an administrator before starting another attempt.
+        </div>
+      )}
+      <form key={formVersion} className="panel booking-form" onSubmit={submit}>
         <div className="panel-label">REGISTER A PATIENT</div>
         <div className="form-row">
           {[
@@ -1411,13 +1704,20 @@ function Patients() {
                       : "text"
                 }
                 minLength={k === "password" ? 8 : undefined}
-                onChange={(e) => setForm({ ...form, [k]: e.target.value })}
+                value={form[k] || ""}
+                disabled={submitting || Boolean(pendingRegistration)}
+                onChange={(e) => {
+                  setForm((current) => ({ ...current, [k]: e.target.value }));
+                  setMsg("");
+                }}
               />
             </label>
           ))}
-          <button className="btn btn-primary">Register</button>
+          <button className="btn btn-primary" disabled={submitting || registrationBlocked}>
+            {submitting ? "Registering…" : registrationBlocked ? "Registration blocked" : pendingRegistration ? "Retry registration" : storedAttempt ? "Resume registration" : "Register"}
+          </button>
         </div>
-        {msg && <p className="inline-msg">{msg}</p>}
+        {msg && <p className="inline-msg" role="status">{msg}</p>}
       </form>
       <label className="searchbox">
         <Search />
@@ -1458,236 +1758,359 @@ function Patients() {
   );
 }
 function Manage({ type }) {
-  const isDoc = type === "doctors",
-    [form, setForm] = useState({}),
-    [msg, setMsg] = useState(""),
-    { data, error, load } = useData(isDoc ? "/doctors" : "/departments"),
-    deps = useData("/departments").data;
-  async function submit(e) {
-    e.preventDefault();
+  const isDoc = type === "doctors";
+  const { data, error, loading, load } = useData(isDoc ? "/doctors" : "/departments");
+  const { data: departments } = useData("/departments");
+  const [form, setForm] = useState({});
+  const [editing, setEditing] = useState(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [actionId, setActionId] = useState("");
+  const [feedback, setFeedback] = useState(null);
+
+  function change(field, value) {
+    setForm((current) => ({ ...current, [field]: value }));
+    setFeedback(null);
+  }
+  function stopEditing() {
+    setEditing(null);
+    setForm({});
+    setFeedback(null);
+  }
+  async function submit(event) {
+    event.preventDefault();
+    if (submitting) return;
+    setSubmitting(true);
+    setFeedback(null);
     try {
-      await api.post(isDoc ? "/doctors" : "/departments", form);
-      setMsg(isDoc ? "Doctor account created." : "Department created.");
-      load();
-    } catch (e) {
-      setMsg(e.message);
+      if (isDoc) {
+        await api.post("/doctors", form);
+        setFeedback({ kind: "success", text: "Doctor account created." });
+      } else if (editing) {
+        await api.patch(`/departments/${editing._id}`, {
+          name: form.name,
+          description: form.description || "",
+        });
+        setFeedback({ kind: "success", text: "Department details updated." });
+        setEditing(null);
+      } else {
+        await api.post("/departments", form);
+        setFeedback({ kind: "success", text: "Department created." });
+      }
+      setForm({});
+      await load();
+    } catch (saveError) {
+      setFeedback({ kind: "error", text: saveError.message || "The change could not be saved." });
+    } finally {
+      setSubmitting(false);
     }
   }
+  function editDepartment(department) {
+    setEditing(department);
+    setForm({ name: department.name || "", description: department.description || "" });
+    setFeedback(null);
+  }
+  async function deactivate(record) {
+    const label = isDoc ? record.userId?.name || "this doctor" : record.name;
+    if (!window.confirm(`Deactivate ${label}? This action preserves historical records.`)) return;
+    setActionId(String(record._id));
+    setFeedback(null);
+    try {
+      await api.delete(`/${type}/${record._id}`);
+      setFeedback({ kind: "success", text: `${isDoc ? "Doctor" : "Department"} deactivated.` });
+      if (editing?._id === record._id) stopEditing();
+      await load();
+    } catch (actionError) {
+      setFeedback({ kind: "error", text: actionError.message || "Deactivation failed." });
+    } finally {
+      setActionId("");
+    }
+  }
+
   return (
     <>
       <Head
         title={isDoc ? "Doctors" : "Departments"}
-        subtitle={
-          isDoc
-            ? "Manage clinician accounts and specialties."
-            : "Maintain active hospital departments."
-        }
+        subtitle={isDoc ? "Create and deactivate clinician accounts." : "Create, edit, and deactivate hospital departments."}
       />
       <form className="panel booking-form" onSubmit={submit}>
-        <div className="panel-label">ADD {isDoc ? "DOCTOR" : "DEPARTMENT"}</div>
+        <div className="panel-label">{editing ? "EDIT DEPARTMENT" : `ADD ${type.toUpperCase()}`}</div>
         <div className="form-row">
           {isDoc ? (
             <>
-              <label>
-                Name
-                <input
-                  required
-                  onChange={(e) => setForm({ ...form, name: e.target.value })}
-                />
-              </label>
-              <label>
-                Email
-                <input
-                  required
-                  type="email"
-                  onChange={(e) => setForm({ ...form, email: e.target.value })}
-                />
-              </label>
-              <label>
-                Phone
-                <input
-                  required
-                  onChange={(e) => setForm({ ...form, phone: e.target.value })}
-                />
-              </label>
-              <label>
-                Password
-                <input
-                  required
-                  minLength="8"
-                  type="password"
-                  onChange={(e) =>
-                    setForm({ ...form, password: e.target.value })
-                  }
-                />
-              </label>
-              <label>
-                Department
-                <select
-                  required
-                  onChange={(e) =>
-                    setForm({ ...form, departmentId: e.target.value })
-                  }
-                >
-                  <option value="">Choose</option>
-                  {deps.map((d) => (
-                    <option key={d._id} value={d._id}>
-                      {d.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                Specialization
-                <input
-                  required
-                  onChange={(e) =>
-                    setForm({ ...form, specialization: e.target.value })
-                  }
-                />
-              </label>
-              <label>
-                Fee
-                <input
-                  required
-                  type="number"
-                  min="0"
-                  onChange={(e) =>
-                    setForm({ ...form, consultationFee: +e.target.value })
-                  }
-                />
-              </label>
+              <label>Name<input required minLength={2} disabled={submitting} value={form.name || ""} onChange={(event) => { const name = event.target.value; change("name", name); change("email", doctorLoginEmailFromName(name)); }} /></label>
+              <label>Login email<input required type="email" readOnly disabled={submitting} value={form.email || ""} /></label>
+              <label>Phone<input required minLength={8} disabled={submitting} value={form.phone || ""} onChange={(event) => change("phone", event.target.value)} /></label>
+              <label>Password<input required minLength={8} type="password" disabled={submitting} value={form.password || ""} onChange={(event) => change("password", event.target.value)} /></label>
+              <label>Department<select required disabled={submitting} value={form.departmentId || ""} onChange={(event) => change("departmentId", event.target.value)}>
+                <option value="">Choose</option>
+                {departments.map((department) => <option key={department._id} value={department._id}>{department.name}</option>)}
+              </select></label>
+              <label>Specialization<input required minLength={2} disabled={submitting} value={form.specialization || ""} onChange={(event) => change("specialization", event.target.value)} /></label>
+              <label>Fee<input required type="number" min="0" step="0.01" disabled={submitting} value={form.consultationFee ?? ""} onChange={(event) => change("consultationFee", event.target.value)} /></label>
             </>
           ) : (
             <>
-              <label>
-                Name
-                <input
-                  required
-                  onChange={(e) => setForm({ ...form, name: e.target.value })}
-                />
-              </label>
-              <label className="grow">
-                Description
-                <input
-                  onChange={(e) =>
-                    setForm({ ...form, description: e.target.value })
-                  }
-                />
-              </label>
+              <label>Name<input required minLength={2} disabled={submitting} value={form.name || ""} onChange={(event) => change("name", event.target.value)} /></label>
+              <label className="grow">Description<input maxLength={1000} disabled={submitting} value={form.description || ""} onChange={(event) => change("description", event.target.value)} /></label>
             </>
           )}
-          <button className="btn btn-primary">
-            Create {isDoc ? "doctor" : "department"}
+          <button className="btn btn-primary" disabled={submitting || Boolean(actionId)}>
+            {submitting ? "Saving…" : editing ? "Save department" : `Create ${isDoc ? "doctor" : "department"}`}
           </button>
+          {editing && <button type="button" className="btn btn-quiet" disabled={submitting} onClick={stopEditing}>Cancel edit</button>}
         </div>
-        {msg && <p className="inline-msg">{msg}</p>}
+        {feedback && <p className={feedback.kind === "error" ? "admin-feedback error" : "admin-feedback success"} role={feedback.kind === "error" ? "alert" : "status"}>{feedback.text}</p>}
       </form>
-      {error && <div className="alert">{error}</div>}
+      {error && <div className="alert" role="alert">{error}</div>}
       <div className="panel table-panel full-panel">
-        <div className="panel-label">CURRENT {type.toUpperCase()}</div>
-        <div className="table-scroll">
-          <table>
-            <thead>
-              <tr>
-                <th>NAME</th>
-                <th>{isDoc ? "SPECIALTY" : "DESCRIPTION"}</th>
-                <th>{isDoc ? "DEPARTMENT" : "DOCTORS"}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.map((d) => (
-                <tr key={d._id}>
-                  <td>{d.userId?.name || d.name}</td>
-                  <td>{d.specialization || d.description}</td>
-                  <td>
-                    {d.departmentId?.name || d.doctorCount + " specialists"}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <div className="panel-label">{isDoc ? "AVAILABLE DOCTORS" : "ACTIVE DEPARTMENTS"}</div>
+        {loading ? <div className="loading" role="status">Loading {type}…</div> : data.length === 0 ? (
+          <div className="empty-state"><Users /><h3>No {isDoc ? "available doctors" : "active departments"}</h3><p>Create a new record using the form above.</p></div>
+        ) : (
+          <div className="table-scroll">
+            <table>
+              <thead><tr>
+                <th>NAME</th><th>{isDoc ? "SPECIALTY" : "DESCRIPTION"}</th><th>{isDoc ? "DEPARTMENT" : "DOCTORS"}</th>{isDoc && <th>FEE</th>}<th>ACTIONS</th>
+              </tr></thead>
+              <tbody>
+                {data.map((record) => (
+                  <tr key={record._id}>
+                    <td>{record.userId?.name || record.name}</td>
+                    <td>{record.specialization || record.description || "—"}</td>
+                    <td>{record.departmentId?.name || `${record.doctorCount || 0} specialists`}</td>
+                    {isDoc && <td>{record.consultationFee}</td>}
+                    <td className="admin-row-actions">
+                      {!isDoc && <button type="button" className="table-action" disabled={Boolean(actionId) || submitting} onClick={() => editDepartment(record)}>Edit</button>}
+                      <button type="button" className="table-action danger-action" disabled={Boolean(actionId) || submitting} onClick={() => deactivate(record)}>
+                        {actionId === String(record._id) ? "Deactivating…" : "Deactivate"}
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
     </>
   );
 }
 function StaffAccounts() {
-  const [form, setForm] = useState({ role: "RECEPTIONIST" }),
-    [msg, setMsg] = useState("");
-  async function submit(e) {
-    e.preventDefault();
+  const { user } = useAuth();
+  const [form, setForm] = useState({ role: "RECEPTIONIST" });
+  const [feedback, setFeedback] = useState(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [items, setItems] = useState([]);
+  const [meta, setMeta] = useState({ page: 1, limit: 20, total: 0 });
+  const [page, setPage] = useState(1);
+  const [search, setSearch] = useState("");
+  const [activeFilter, setActiveFilter] = useState("");
+  const [listLoading, setListLoading] = useState(true);
+  const [listError, setListError] = useState("");
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [mutationId, setMutationId] = useState("");
+  const [editing, setEditing] = useState(null);
+  const [editForm, setEditForm] = useState({});
+
+  useEffect(() => {
+    let current = true;
+    async function load() {
+      setListLoading(true);
+      setListError("");
+      const query = new URLSearchParams({ page: String(page), limit: "20" });
+      if (search.trim()) query.set("q", search.trim());
+      if (activeFilter) query.set("active", activeFilter);
+      try {
+        const response = await api.get(`/staff?${query.toString()}`);
+        if (current) {
+          setItems(response.data || []);
+          setMeta(response.meta || { page, limit: 20, total: 0 });
+        }
+      } catch (error) {
+        if (current) setListError(error.message || "Staff accounts could not be loaded.");
+      } finally {
+        if (current) setListLoading(false);
+      }
+    }
+    load();
+    return () => { current = false; };
+  }, [page, search, activeFilter, refreshKey]);
+
+  async function submit(event) {
+    event.preventDefault();
+    if (submitting || mutationId) return;
+    setSubmitting(true);
+    setFeedback(null);
     try {
       await api.post("/staff", form);
-      setMsg("Staff account created.");
-    } catch (e) {
-      setMsg(e.message);
-    }
+      setForm({ role: "RECEPTIONIST" });
+      setFeedback({ kind: "success", text: "Staff account created." });
+      setPage(1);
+      setRefreshKey((value) => value + 1);
+    } catch (error) {
+      setFeedback({ kind: "error", text: error.message || "The staff account could not be created." });
+    } finally { setSubmitting(false); }
   }
+
+  function beginEdit(staff) {
+    setEditing(staff);
+    setEditForm({ name: staff.name || "", phone: staff.phone || "" });
+    setFeedback(null);
+  }
+
+  async function saveEdit(event) {
+    event.preventDefault();
+    if (!editing || mutationId || submitting) return;
+    const id = String(editing._id);
+    setMutationId(`edit:${id}`);
+    setFeedback(null);
+    try {
+      await api.patch(`/staff/${id}`, { name: editForm.name, phone: editForm.phone });
+      setEditing(null);
+      setFeedback({ kind: "success", text: "Staff profile updated." });
+      setRefreshKey((value) => value + 1);
+    } catch (error) {
+      setFeedback({ kind: "error", text: error.message || "The staff profile could not be updated." });
+    } finally { setMutationId(""); }
+  }
+
+  async function deactivate(staff) {
+    const id = String(staff._id);
+    if (id === String(user.id)) {
+      setFeedback({ kind: "error", text: "You cannot deactivate your own account." });
+      return;
+    }
+    if (!window.confirm(`Deactivate ${staff.name} (${staff.role})? They will no longer be able to sign in, and existing sessions will lose access.`)) return;
+    if (mutationId || submitting) return;
+    setMutationId(`deactivate:${id}`);
+    setFeedback(null);
+    try {
+      await api.patch(`/staff/${id}/deactivate`, {});
+      if (editing?._id === staff._id) setEditing(null);
+      setFeedback({ kind: "success", text: `${staff.name} was deactivated. Existing records are preserved.` });
+      setRefreshKey((value) => value + 1);
+    } catch (error) {
+      setFeedback({ kind: "error", text: error.message || "The staff account could not be deactivated." });
+    } finally { setMutationId(""); }
+  }
+
+  const pageCount = Math.max(1, Math.ceil((meta.total || 0) / (meta.limit || 20)));
   return (
     <>
-      <Head
-        title="Staff accounts"
-        subtitle="Create privileged accounts through an authorized administrator."
-      />
+      <Head title="Staff accounts" subtitle="Create, search, edit, and deactivate administrator and receptionist accounts." />
       <form className="panel booking-form" onSubmit={submit}>
         <div className="panel-label">CREATE A PRIVILEGED ACCOUNT</div>
         <div className="form-row">
-          {[
-            ["name", "Full name"],
-            ["email", "Email"],
-            ["phone", "Phone"],
-            ["password", "Temporary password"],
-          ].map(([k, l]) => (
-            <label key={k}>
-              {l}
-              <input
-                required
-                type={
-                  k === "email"
-                    ? "email"
-                    : k === "password"
-                      ? "password"
-                      : "text"
-                }
-                minLength={k === "password" ? 8 : undefined}
-                onChange={(e) => setForm({ ...form, [k]: e.target.value })}
-              />
-            </label>
+          {[["name", "Full name"], ["email", "Email"], ["phone", "Phone"], ["password", "Temporary password"]].map(([field, label]) => (
+            <label key={field}>{label}<input required type={field === "email" ? "email" : field === "password" ? "password" : "text"} minLength={field === "password" ? 8 : field === "phone" ? 8 : field === "name" ? 2 : undefined} disabled={submitting || Boolean(mutationId)} value={form[field] || ""} onChange={(event) => { setForm((current) => ({ ...current, [field]: event.target.value })); setFeedback(null); }} /></label>
           ))}
-          <label>
-            Role
-            <select
-              onChange={(e) => setForm({ ...form, role: e.target.value })}
-            >
-              <option>RECEPTIONIST</option>
-              <option>ADMIN</option>
-            </select>
-          </label>
-          <button className="btn btn-primary">Create account</button>
+          <label>Role<select value={form.role} disabled={submitting || Boolean(mutationId)} onChange={(event) => { setForm((current) => ({ ...current, role: event.target.value })); setFeedback(null); }}><option value="RECEPTIONIST">RECEPTIONIST</option><option value="ADMIN">ADMIN</option></select></label>
+          <button className="btn btn-primary" disabled={submitting || Boolean(mutationId)}>{submitting ? "Creating…" : "Create account"}</button>
         </div>
-        {msg && <p className="inline-msg">{msg}</p>}
       </form>
+
+      {feedback && <p className={feedback.kind === "error" ? "admin-feedback error" : "admin-feedback success"} role={feedback.kind === "error" ? "alert" : "status"}>{feedback.text}</p>}
+
+      <section className="panel staff-list-panel">
+        <div className="panel-label">STAFF DIRECTORY</div>
+        <div className="staff-list-controls">
+          <label>Search staff<input type="search" value={search} placeholder="Name, email, or phone" onChange={(event) => { setSearch(event.target.value); setPage(1); }} /></label>
+          <label>Account status<select value={activeFilter} onChange={(event) => { setActiveFilter(event.target.value); setPage(1); }}><option value="">All accounts</option><option value="true">Active</option><option value="false">Inactive</option></select></label>
+          <button type="button" className="btn btn-quiet" disabled={listLoading} onClick={() => setRefreshKey((value) => value + 1)}>Refresh</button>
+        </div>
+        {listLoading ? <div className="loading" role="status">Loading staff accounts…</div> : listError ? <div className="alert" role="alert">{listError} <button type="button" className="table-action" onClick={() => setRefreshKey((value) => value + 1)}>Retry</button></div> : items.length === 0 ? (
+          <div className="empty-state"><Users /><h3>No staff accounts found</h3><p>Try another search or create a staff account above.</p></div>
+        ) : (
+          <div className="table-scroll"><table><thead><tr><th>NAME</th><th>EMAIL</th><th>PHONE</th><th>ROLE</th><th>STATUS</th><th>ACTIONS</th></tr></thead><tbody>
+            {items.map((staff) => {
+              const id = String(staff._id);
+              const isSelf = id === String(user.id);
+              return <React.Fragment key={id}>
+                <tr>
+                  <td>{staff.name}{isSelf && <small className="staff-self-tag">You</small>}</td><td>{staff.email}</td><td>{staff.phone}</td><td>{staff.role}</td>
+                  <td><span className={`staff-status ${staff.active ? "active" : "inactive"}`}>{staff.active ? "Active" : "Inactive"}</span></td>
+                  <td className="admin-row-actions">
+                    <button type="button" className="table-action" disabled={Boolean(mutationId) || submitting} onClick={() => beginEdit(staff)}>Edit</button>
+                    <button type="button" className="table-action danger-action" disabled={!staff.active || isSelf || Boolean(mutationId) || submitting} title={isSelf ? "You cannot deactivate your own account" : undefined} onClick={() => deactivate(staff)}>{mutationId === `deactivate:${id}` ? "Deactivating…" : isSelf ? "Your account" : staff.active ? "Deactivate" : "Inactive"}</button>
+                  </td>
+                </tr>
+                {editing?._id === staff._id && <tr className="staff-edit-row"><td colSpan="6"><form onSubmit={saveEdit} className="staff-edit-form"><strong>Edit permitted profile fields</strong><label>Name<input required minLength={2} maxLength={120} disabled={Boolean(mutationId)} value={editForm.name} onChange={(event) => setEditForm((current) => ({ ...current, name: event.target.value }))} /></label><label>Phone<input required minLength={8} maxLength={30} disabled={Boolean(mutationId)} value={editForm.phone} onChange={(event) => setEditForm((current) => ({ ...current, phone: event.target.value }))} /></label><span className="staff-protected-note">Email, role, password, account status, and ownership are not editable here.</span><button className="btn btn-primary" disabled={Boolean(mutationId)}>{mutationId === `edit:${id}` ? "Saving…" : "Save profile"}</button><button type="button" className="btn btn-quiet" disabled={Boolean(mutationId)} onClick={() => setEditing(null)}>Cancel</button></form></td></tr>}
+              </React.Fragment>;
+            })}
+          </tbody></table></div>
+        )}
+        <div className="staff-pagination"><span>{meta.total || 0} accounts · Page {meta.page || page} of {pageCount}</span><div><button type="button" className="table-action" disabled={page <= 1 || listLoading} onClick={() => setPage((value) => Math.max(1, value - 1))}>Previous</button><button type="button" className="table-action" disabled={page >= pageCount || listLoading} onClick={() => setPage((value) => Math.min(pageCount, value + 1))}>Next</button></div></div>
+      </section>
     </>
   );
-}
-function Beds() {
+}function Beds() {
   const { user } = useAuth(),
     { data: wards, load: loadW, error } = useData("/wards"),
     { data: beds, load: loadB } = useData("/beds"),
     patients = useData("/patients").data,
     admissions = useData("/admissions"),
     [form, setForm] = useState({}),
-    [msg, setMsg] = useState("");
+    [msg, setMsg] = useState(""),
+    [admissionKey, setAdmissionKey] = useState(() => {
+      try {
+        return window.sessionStorage.getItem(`meridian.admission-key:${user.id}`) || "";
+      } catch {
+        return "";
+      }
+    }),
+    [pendingAdmission, setPendingAdmission] = useState(null),
+    [admissionBusy, setAdmissionBusy] = useState(false);
   async function create(path, e) {
     e.preventDefault();
+    const isAdmission = path === "/admissions";
+    if (isAdmission && admissionBusy) return;
+    const payload = isAdmission ? pendingAdmission || { ...form } : form;
+    let key = admissionKey;
+    if (isAdmission && !key) {
+      key = globalThis.crypto?.randomUUID?.() || "";
+      if (!key) {
+        setMsg("A secure admission retry key is unavailable in this browser.");
+        return;
+      }
+      setAdmissionKey(key);
+      try {
+        window.sessionStorage.setItem(`meridian.admission-key:${user.id}`, key);
+      } catch {
+        // The in-memory key still supports retries until this page is closed.
+      }
+    }
+    if (isAdmission) setAdmissionBusy(true);
     try {
-      await api.post(path, form);
+      await api.post(path, payload, isAdmission ? { headers: { "Idempotency-Key": key } } : undefined);
       loadW();
       loadB();
+      if (isAdmission) {
+        admissions.load();
+        setAdmissionKey("");
+        setPendingAdmission(null);
+        try {
+          window.sessionStorage.removeItem(`meridian.admission-key:${user.id}`);
+        } catch {}
+      }
       setMsg("Saved successfully.");
-    } catch (e) {
-      setMsg(e.message);
+    } catch (failure) {
+      if (isAdmission && failure.code === "ADMISSION_BED_UNAVAILABLE") {
+        setAdmissionKey("");
+        setPendingAdmission(null);
+        try {
+          window.sessionStorage.removeItem(`meridian.admission-key:${user.id}`);
+        } catch {}
+        setMsg("That bed was claimed by another request. Choose an available bed and submit again.");
+      } else if (isAdmission && (failure.code === "ADMISSION_WORKFLOW_PENDING" || failure.code === "ADMISSION_BED_SYNC_PENDING" || failure.status >= 500 || !failure.status)) {
+        setPendingAdmission(payload);
+        setMsg("Admission or bed state may already be committed. Retry the original admission; its saved request key and details will be reused.");
+      } else if (isAdmission && failure.code === "IDEMPOTENCY_KEY_REUSED") {
+        setMsg("This retry key belongs to another admission attempt. Restore the original details and retry, or ask authorized staff to reconcile it.");
+      } else {
+        setMsg(failure.message);
+      }
+    } finally {
+      if (isAdmission) setAdmissionBusy(false);
     }
   }
   return (
@@ -1787,6 +2210,7 @@ function Beds() {
               Patient
               <select
                 required
+                disabled={admissionBusy || Boolean(pendingAdmission)}
                 onChange={(e) =>
                   setForm({ ...form, patientId: e.target.value })
                 }
@@ -1803,6 +2227,7 @@ function Beds() {
               Bed
               <select
                 required
+                disabled={admissionBusy || Boolean(pendingAdmission)}
                 onChange={(e) => setForm({ ...form, bedId: e.target.value })}
               >
                 <option value="">Select available bed</option>
@@ -1815,11 +2240,13 @@ function Beds() {
                   ))}
               </select>
             </label>
-            <button className="btn btn-primary">Admit</button>
+            <button className="btn btn-primary" disabled={admissionBusy}>
+              {admissionBusy ? "Saving..." : pendingAdmission ? "Retry original admission" : "Admit"}
+            </button>
           </div>
         </form>
       )}
-      {msg && <p className="inline-msg">{msg}</p>}
+      {msg && <p className="inline-msg" role="status">{msg}</p>}
       {error && <div className="alert">{error}</div>}
       <div className="panel table-panel full-panel">
         <div className="panel-label">BED STATUS</div>
@@ -1910,15 +2337,41 @@ function Triage() {
   const { data, error, load } = useData("/triage"),
     patients = useData("/patients").data,
     [form, setForm] = useState({ triageLevel: "YELLOW" }),
-    [msg, setMsg] = useState("");
+    [msg, setMsg] = useState(""),
+    [completingId, setCompletingId] = useState(""),
+    [completionMessage, setCompletionMessage] = useState(""),
+    attempt = useRef(null),
+    completionBusy = useRef(false);
   async function submit(e) {
     e.preventDefault();
+    const fingerprint = JSON.stringify(form);
+    if (attempt.current?.fingerprint !== fingerprint)
+      attempt.current = { fingerprint, key: crypto.randomUUID() };
     try {
-      await api.post("/triage", form);
+      await api.post("/triage", form, {
+        headers: { "Idempotency-Key": attempt.current.key },
+      });
+      attempt.current = null;
       setMsg("Triage entry created.");
       load();
     } catch (e) {
       setMsg(e.message);
+    }
+  }
+  async function completeTriage(id) {
+    if (completionBusy.current) return;
+    completionBusy.current = true;
+    setCompletingId(id);
+    setCompletionMessage("");
+    try {
+      await api.patch("/triage/" + id, { status: "COMPLETED" });
+      await load();
+      setCompletionMessage("Triage entry marked complete.");
+    } catch (failure) {
+      setCompletionMessage(failure.message || "The triage entry could not be updated. Please retry.");
+    } finally {
+      completionBusy.current = false;
+      setCompletingId("");
     }
   }
   return (
@@ -1968,6 +2421,7 @@ function Triage() {
         {msg && <p className="inline-msg">{msg}</p>}
       </form>
       {error && <div className="alert">{error}</div>}
+      {completionMessage && <p className="inline-msg" role="status">{completionMessage}</p>}
       <div className="triage-list">
         {data.map((t) => (
           <article
@@ -1987,12 +2441,10 @@ function Triage() {
             </div>
             <button
               className="table-action"
-              onClick={async () => {
-                await api.patch("/triage/" + t._id, { status: "COMPLETED" });
-                load();
-              }}
+              disabled={Boolean(completingId)}
+              onClick={() => completeTriage(t._id)}
             >
-              Mark complete
+              {completingId === t._id ? "Saving…" : "Mark complete"}
             </button>
           </article>
         ))}

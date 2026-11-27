@@ -15,8 +15,10 @@ export function AuthProvider({ children }) {
     const r = await api.post("/auth/login", { email, password });
     setSession(r.data);
   }
-  async function register(form) {
-    const r = await api.post("/auth/register", form);
+  async function register(form, idempotencyKey) {
+    const r = await api.post("/auth/register", form, {
+      headers: { "Idempotency-Key": idempotencyKey },
+    });
     setSession(r.data);
   }
   async function logout() {

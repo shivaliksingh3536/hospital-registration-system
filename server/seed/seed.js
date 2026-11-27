@@ -76,6 +76,49 @@ async function account(name, email, role, phone) {
     });
   return u;
 }
+const legacyDoctorEmailByName = new Map([
+  ["Dr. Aarav Mehta", "doctor@hospital.demo"],
+  ["Dr. Diya Shah", "doctor2@hospital.demo"],
+  ["Dr. Kabir Rao", "doctor3@hospital.demo"],
+  ["Dr. Mira Iyer", "doctor4@hospital.demo"],
+  ["Dr. Arjun Nair", "doctor5@hospital.demo"],
+  ["Dr. Anaya Kapoor", "doctor6@hospital.demo"],
+  ["Dr. Vivaan Das", "doctor7@hospital.demo"],
+  ["Dr. Sara Khan", "doctor8@hospital.demo"],
+  ["Dr. Rohan Pillai", "doctor9@hospital.demo"],
+  ["Dr. Isha Menon", "doctor10@hospital.demo"],
+  ["Dr. Reyansh Joshi", "doctor11@hospital.demo"],
+  ["Dr. Aditi Verma", "doctor12@hospital.demo"],
+  ["Dr. Dev Patel", "doctor13@hospital.demo"],
+  ["Dr. Myra Singh", "doctor14@hospital.demo"],
+  ["Dr. Neil Thomas", "doctor15@hospital.demo"],
+]);
+async function doctorAccount(item, phone) {
+  const email = item.email.toLowerCase();
+  const legacyEmail = legacyDoctorEmailByName.get(item.name);
+  const [current, legacy] = await Promise.all([
+    User.findOne({ email }),
+    legacyEmail && legacyEmail !== email ? User.findOne({ email: legacyEmail }) : null,
+  ]);
+  if (current && legacy && String(current._id) !== String(legacy._id))
+    throw new Error(`Doctor seed email conflict for ${item.name}; resolve account IDs manually before seeding.`);
+  const user = current || legacy;
+  if (user) {
+    if (user.role !== "DOCTOR" || user.name !== item.name)
+      throw new Error(`Doctor seed account does not match ${item.name}; resolve the account manually before seeding.`);
+    if (user.email.toLowerCase() !== email) {
+      const updated = await User.updateOne(
+        { _id: user._id, email: user.email, role: "DOCTOR", name: item.name },
+        { $set: { email } },
+      );
+      if (updated.matchedCount !== 1)
+        throw new Error(`Doctor seed email changed concurrently for ${item.name}; retry after review.`);
+      return User.findById(user._id);
+    }
+    return user;
+  }
+  return account(item.name, email, "DOCTOR", phone);
+}
 const admin = await account(
   "Meridian Administrator",
   "admin@hospital.demo",
@@ -108,11 +151,8 @@ for (const x of source)
 const docs = [];
 for (let i = 0; i < doctorData.length; i++) {
   const item = doctorData[i],
-    email = item.email,
-    u = await account(
-      item.name,
-      email,
-      "DOCTOR",
+    u = await doctorAccount(
+      item,
       `9000001${String(i).padStart(3, "0")}`,
     ),
     dept =
@@ -269,7 +309,7 @@ console.log(
     demoPassword: password,
     accounts: [
       "admin@hospital.demo",
-      "doctor@hospital.demo",
+      "aarav.mehta@hospital.demo",
       "staff@hospital.demo",
       "patient@hospital.demo",
     ],

@@ -9,6 +9,32 @@ import dotenv from "dotenv";
 import auth from "./routes/auth.js";
 import api from "./routes/api.js";
 import { errorHandler } from "./middleware/auth.js";
+import { reconcilePendingAuditEvents, startAuditReconciler, stopAuditReconciler } from "./services/audit.js";
+import { startRegistrationReconciler, stopRegistrationReconciler } from "./services/registration-reconciliation.js";
+import { reconcilePendingAppointmentSideEffects, startAppointmentSideEffectReconciler, stopAppointmentSideEffectReconciler } from "./services/appointment-side-effects.js";
+import { reconcilePendingPaymentSettlements, startPaymentSettlementReconciler, stopPaymentSettlementReconciler } from "./services/payment-settlement.js";
+import { initializeRequiredIndexes } from "./services/index-readiness.js";
+import { createGracefulShutdown } from "./services/graceful-shutdown.js";
+import { assignRequestId, safeMorganFormat } from "./middleware/http-logging.js";
+import {
+  User,
+  Patient,
+  RegistrationOperation,
+  AuditLog,
+  AdminAccountLock,
+  Appointment,
+  Payment,
+  Notification,
+  Admission,
+  Bed,
+  Doctor,
+  Department,
+  Feedback,
+  MedicalRecord,
+  Ward,
+  TriageRecord,
+  Counter,
+} from "./models/index.js";
 dotenv.config();
 const app = express();
 app.disable("x-powered-by");
@@ -21,7 +47,8 @@ app.use(
 );
 app.use(express.json({ limit: "1mb" }));
 app.use(cookieParser());
-app.use(morgan("tiny"));
+app.use(assignRequestId);
+app.use(morgan(safeMorganFormat));
 app.use(
   "/api/auth",
   rateLimit({
@@ -46,6 +73,31 @@ app.use((req, res) =>
 );
 app.use(errorHandler);
 const port = process.env.PORT || 5000;
+let httpServer;
+let shuttingDown = false;
+const stopBackgroundWorkers = [
+  stopAuditReconciler,
+  stopAppointmentSideEffectReconciler,
+  stopRegistrationReconciler,
+  stopPaymentSettlementReconciler,
+];
+const shutdownSequence = createGracefulShutdown({
+  closeServer: () => httpServer && new Promise((resolve, reject) => {
+    httpServer.close((error) => error ? reject(error) : resolve());
+  }),
+  stopWorkers: stopBackgroundWorkers,
+  disconnect: () => mongoose.disconnect(),
+});
+async function shutdown() {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  try {
+    await shutdownSequence();
+  } catch (error) {
+    console.error("API shutdown failed:", error.name);
+    process.exitCode = 1;
+  }
+}
 if (
   !process.env.JWT_SECRET ||
   process.env.JWT_SECRET === "replace_with_a_long_random_secret"
@@ -56,9 +108,45 @@ try {
     process.env.MONGO_URI ||
       "mongodb://127.0.0.1:27017/hospital_registration_demo",
   );
+  await initializeRequiredIndexes([
+    User,
+    Patient,
+    RegistrationOperation,
+    AuditLog,
+    Appointment,
+    Payment,
+    Notification,
+    Admission,
+    Bed,
+    Doctor,
+    Department,
+    Feedback,
+    MedicalRecord,
+    Ward,
+    AdminAccountLock,
+    Counter,
+    TriageRecord,
+  ]);
+  const auditOutbox = await reconcilePendingAuditEvents();
+  if (auditOutbox.failed)
+    console.error(`Audit outbox startup reconciliation left ${auditOutbox.failed} event(s) pending.`);
+  startAuditReconciler();
+  const appointmentOutbox = await reconcilePendingAppointmentSideEffects();
+  if (appointmentOutbox.failed)
+    console.error("Appointment side-effect startup reconciliation left " + appointmentOutbox.failed + " event(s) pending.");
+  startAppointmentSideEffectReconciler();
+  startRegistrationReconciler();
+  const paymentSettlements = await reconcilePendingPaymentSettlements();
+  if (paymentSettlements.failed)
+    console.error(`Payment settlement startup reconciliation left ${paymentSettlements.failed} event(s) pending.`);
+  startPaymentSettlementReconciler();
   console.log("MongoDB connected");
-  app.listen(port, () => console.log(`Hospital API listening on ${port}`));
+  httpServer = app.listen(port, () => console.log(`Hospital API listening on ${port}`));
 } catch (e) {
-  console.error("Could not connect to MongoDB:", e.message);
-  process.exit(1);
+  console.error("API startup failed during database connection or required index initialization:", e.name, e.modelName || "");
+  try { await shutdown(); }
+  catch { /* shutdown logs its own failure */ }
+  process.exitCode = 1;
 }
+process.once("SIGINT", () => { void shutdown(); });
+process.once("SIGTERM", () => { void shutdown(); });

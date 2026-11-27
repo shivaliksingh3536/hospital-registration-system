@@ -27,6 +27,7 @@ import {
 import { api } from "./api";
 import { useAuth } from "./auth";
 import Workspace from "./workspace";
+import PatientRecovery from "./PatientRecovery";
 function Header() {
   const { user, logout } = useAuth();
   const [open, setOpen] = useState(false);
@@ -475,22 +476,76 @@ function DoctorProfile({ id }) {
     </main>
   );
 }
+const registrationKeyStorage = "meridian.registration.idempotency-key";
+function createRegistrationKey() {
+  return globalThis.crypto?.randomUUID?.() || "";
+}
+function getOrCreateRegistrationKey() {
+  try {
+    const existing = window.localStorage.getItem(registrationKeyStorage);
+    if (existing && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(existing))
+      return existing;
+    const key = createRegistrationKey();
+    if (key) window.localStorage.setItem(registrationKeyStorage, key);
+    return key;
+  } catch {
+    return "";
+  }
+}
+function rotateRegistrationKey() {
+  try {
+    const key = createRegistrationKey();
+    if (key) window.localStorage.setItem(registrationKeyStorage, key);
+    return key;
+  } catch {
+    return "";
+  }
+}
+function clearRegistrationKey() {
+  try {
+    window.localStorage.removeItem(registrationKeyStorage);
+  } catch {}
+}
 function AuthPage({ register = false }) {
   const { login, register: signup, user, refresh } = useAuth(),
     go = useNavigate(),
     [form, setForm] = useState({}),
+    [registrationKey, setRegistrationKey] = useState(() =>
+      register ? getOrCreateRegistrationKey() : "",
+    ),
     [busy, setBusy] = useState(false),
-    [error, setError] = useState("");
+    [error, setError] = useState(""),
+    [registrationRecovery, setRegistrationRecovery] = useState(false);
   if (user) return <Navigate to="/app" replace />;
   async function submit(e) {
     e.preventDefault();
     setError("");
+    setRegistrationRecovery(false);
+    if (register && !registrationKey) {
+      setError("Secure registration retries are unavailable in this browser session.");
+      return;
+    }
     setBusy(true);
     try {
-      register ? await signup(form) : await login(form.email, form.password);
+      if (register) {
+        await signup(form, registrationKey);
+        clearRegistrationKey();
+      } else await login(form.email, form.password);
       go("/app");
     } catch (x) {
-      setError(x.message);
+      if (register && x.code === "IDEMPOTENCY_KEY_REUSED") {
+        setError(
+          "This registration key is tied to an earlier attempt with different details. We kept the key and did not start a new registration. To resume, restore the original submitted information, including the password, and try again. If registration already succeeded, sign in below. If you cannot recover the original details, contact hospital reception for help.",
+        );
+        setRegistrationRecovery(true);
+      } else if (register && x.code === "ACCOUNT_ALREADY_EXISTS") {
+        setError(
+          "We couldn't create an account because an account with these details may already exist. Try signing in below. If you can't sign in, contact hospital registration staff for help.",
+        );
+        setRegistrationRecovery(true);
+      } else {
+        setError(x.message);
+      }
     } finally {
       setBusy(false);
     }
@@ -526,7 +581,12 @@ function AuthPage({ register = false }) {
             ? "Start organizing your care journey."
             : "Sign in to continue to your care workspace."}
         </p>
-        {error && <div className="alert">{error}</div>}
+        {error && (
+          <div className="alert" role="alert">
+            {error}
+            {registrationRecovery && <> <Link to="/login">Go to sign in</Link></>}
+          </div>
+        )}
         {register && (
           <>
             <label>
@@ -597,6 +657,7 @@ function AuthPage({ register = false }) {
               : "Sign in"}{" "}
           <ArrowRight size={16} />
         </button>
+        {!register && <p className="recovery-login-link"><Link to="/recover-registration">Have a one-time recovery token?</Link></p>}
         <div className="auth-switch">
           {register ? "Already have an account?" : "New to Meridian?"}{" "}
           <Link to={register ? "/login" : "/register"}>
@@ -627,6 +688,7 @@ function App() {
           <Route path="/doctors" element={<Directory kind="doctors" />} />
           <Route path="/doctors/:id" element={<ProfileRoute />} />
           <Route path="/login" element={<AuthPage />} />
+          <Route path="/recover-registration" element={<PatientRecovery />} />
           <Route path="/register" element={<AuthPage register />} />
           <Route
             path="/app/*"
